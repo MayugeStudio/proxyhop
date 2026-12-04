@@ -4,7 +4,7 @@
 # proxies are probed, so whichever network you are actually on is the one that
 # answers.
 
-listen = "127.0.0.1:8080"
+listen = "127.0.0.1:3128"
 probe_timeout = 0.6
 decision_ttl = 20
 

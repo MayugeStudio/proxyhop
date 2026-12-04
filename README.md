@@ -26,7 +26,7 @@ the need to switch anything.
 
 ## How it decides
 
-proxyhop listens on `127.0.0.1:8080` and holds one piece of state: which
+proxyhop listens on `127.0.0.1:3128` and holds one piece of state: which
 upstream to use right now.
 
 ```
@@ -99,7 +99,7 @@ every condition and prints each one:
 
 ```
 config   /home/you/.config/proxyhop/proxyhop.toml
-listen   127.0.0.1:8080
+listen   127.0.0.1:3128
 
    hq  (proxy.hq.example.com:3128)
      FAIL  proxy.hq.example.com:3128 did not answer
@@ -120,7 +120,7 @@ Ask a running instance what it is doing:
 
 ```bash
 proxyhop status
-curl -s http://127.0.0.1:8080/status
+curl -s http://127.0.0.1:3128/status
 ```
 
 ## Configuration
@@ -140,12 +140,16 @@ proxyhop is a plain direct-connect proxy.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `listen` | `"127.0.0.1:8080"` | Listen address. A bare port means loopback. |
+| `listen` | `"127.0.0.1:3128"` | Listen address. A bare port means loopback. |
 | `probe_timeout` | `0.8` | Seconds to wait for an upstream to accept a connection. |
 | `connect_timeout` | `10.0` | Seconds to wait when opening a connection. |
 | `decision_ttl` | `30.0` | How long a route decision is reused. |
 | `failure_cooldown` | `60.0` | How long a failed upstream is skipped. |
 | `idle_timeout` | `300.0` | Seconds an idle tunnel is held open. |
+
+The default port is 3128 rather than 8080 on purpose: 8080 is what local
+development servers reach for, and a proxy you never think about should not
+be the thing occupying it.
 
 ### `[[profile]]`
 

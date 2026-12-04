@@ -111,7 +111,7 @@ class ConfigTests(unittest.TestCase):
             """
         )
         self.assertEqual(config.listen_host, "127.0.0.1")
-        self.assertEqual(config.listen_port, 8080)
+        self.assertEqual(config.listen_port, 3128)
         self.assertEqual(len(config.profiles), 1)
         profile = config.profiles[0]
         self.assertEqual(profile.name, "work")

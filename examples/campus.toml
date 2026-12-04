@@ -4,7 +4,7 @@
 # The campus profile is chosen only when the campus proxy answers, so off
 # campus proxyhop falls through to direct without being told where you are.
 
-listen = "127.0.0.1:8080"
+listen = "127.0.0.1:3128"
 
 [[profile]]
 name = "campus"

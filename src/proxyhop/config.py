@@ -23,7 +23,7 @@ from urllib.parse import unquote, urlsplit
 
 DIRECT = "direct"
 
-DEFAULT_LISTEN = "127.0.0.1:8080"
+DEFAULT_LISTEN = "127.0.0.1:3128"
 DEFAULT_PROBE_TIMEOUT = 0.8
 DEFAULT_CONNECT_TIMEOUT = 10.0
 DEFAULT_DECISION_TTL = 30.0
@@ -111,7 +111,7 @@ class Profile:
 @dataclass(frozen=True)
 class Config:
     listen_host: str = "127.0.0.1"
-    listen_port: int = 8080
+    listen_port: int = 3128
     profiles: tuple[Profile, ...] = ()
     direct_hosts: tuple[str, ...] = DEFAULT_DIRECT_HOSTS
     upstream_hosts: tuple[str, ...] = ()

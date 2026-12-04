@@ -26,7 +26,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Listen = "127.0.0.1:8080",
+    [string]$Listen = "127.0.0.1:3128",
     [switch]$SetEnvironment,
     [switch]$Uninstall
 )

@@ -27,7 +27,7 @@ EXAMPLE_CONFIG = """\
 # Profiles are tried in order. The first one whose conditions all hold wins.
 # If none do, proxyhop connects directly.
 
-listen = "127.0.0.1:8080"
+listen = "127.0.0.1:3128"
 
 # A profile with just an upstream is chosen whenever that upstream answers a
 # TCP connection, which is the same question as "am I on its network?".
@@ -80,7 +80,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     run = sub.add_parser("run", help="serve the proxy in the foreground")
     _add_config_argument(run)
-    run.add_argument("--listen", help="override the listen address, e.g. 127.0.0.1:8080")
+    run.add_argument("--listen", help="override the listen address, e.g. 127.0.0.1:3128")
     run.add_argument(
         "-v", "--verbose", action="store_true", help="log every connection's route"
     )
