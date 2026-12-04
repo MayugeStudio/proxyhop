@@ -1,0 +1,26 @@
+# A laptop that moves between a campus network with a mandatory proxy and
+# anywhere else (home, tethering, a cafe).
+#
+# The campus profile is chosen only when the campus proxy answers, so off
+# campus proxyhop falls through to direct without being told where you are.
+
+listen = "127.0.0.1:8080"
+
+[[profile]]
+name = "campus"
+upstream = "http://proxy01.campus.example.ac.jp:8080"
+# Optional belt-and-braces: the DHCP-assigned DNS suffix must also match, so a
+# different site that happens to run a proxy on the same name is not mistaken
+# for this one.
+dns_suffix = ["campus.example.ac.jp"]
+
+[routing]
+direct_hosts = [
+  "localhost",
+  "127.0.0.1",
+  "::1",
+  "*.local",
+  # Campus-internal hosts are reachable without the proxy and are often
+  # rejected by it.
+  "*.campus.example.ac.jp",
+]

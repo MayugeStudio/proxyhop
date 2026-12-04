@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  launchd agent for macOS.
+
+    cp install/launchd/io.github.proxyhop.plist ~/Library/LaunchAgents/
+    # edit the proxyhop path below to match `which proxyhop`
+    launchctl load -w ~/Library/LaunchAgents/io.github.proxyhop.plist
+    tail -f /tmp/proxyhop.log
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>io.github.proxyhop</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/proxyhop</string>
+    <string>run</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/tmp/proxyhop.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/proxyhop.log</string>
+</dict>
+</plist>

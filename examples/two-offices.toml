@@ -1,0 +1,28 @@
+# Two workplaces with different proxies, plus an authenticated one.
+#
+# Order matters: the first profile whose conditions hold wins. Both office
+# proxies are probed, so whichever network you are actually on is the one that
+# answers.
+
+listen = "127.0.0.1:8080"
+probe_timeout = 0.6
+decision_ttl = 20
+
+[[profile]]
+name = "hq"
+upstream = "http://proxy.hq.example.com:3128"
+
+[[profile]]
+name = "branch"
+upstream = "http://proxy.branch.example.com:8080"
+
+[[profile]]
+name = "client-site"
+upstream = "http://contractor@proxy.client.example:8080"
+upstream_password_env = "PROXYHOP_CLIENT_PASSWORD"
+# This site's proxy is only reachable after the VPN is up, and the VPN is what
+# makes this internal name resolve.
+resolves = ["vpn-gw.client.example"]
+
+[routing]
+direct_hosts = ["localhost", "127.0.0.1", "::1", "*.local", "*.internal.example.com"]

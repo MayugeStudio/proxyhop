@@ -1,0 +1,26 @@
+# User-level systemd unit.
+#
+#   mkdir -p ~/.config/systemd/user
+#   cp install/systemd/proxyhop.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now proxyhop
+#   journalctl --user -u proxyhop -f
+
+[Unit]
+Description=proxyhop local proxy
+Documentation=https://github.com/MayugeStudio/proxyhop
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/proxyhop run
+Restart=on-failure
+RestartSec=5
+# proxyhop needs no privileges and keeps no state on disk beyond its config.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=
+
+[Install]
+WantedBy=default.target
