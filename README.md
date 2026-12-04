@@ -209,15 +209,24 @@ under it.
 ### Windows
 
 ```powershell
-.\install\windows\install-task.ps1 -SetEnvironment
+.\install\windows\install-startup.ps1
 ```
 
-Registers a per-user scheduled task that starts proxyhop with `pythonw.exe` at
-logon (no console window, no elevation), and sets `HTTP_PROXY`, `HTTPS_PROXY`
-and `NO_PROXY` for your user. Sign out and back in afterwards so that
-Explorer-launched apps inherit them — this is the one and only time you need to.
+Puts a shortcut in your Startup folder that launches proxyhop with
+`pythonw.exe` — no console window, no elevation — starts it straight away, and
+sets `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` for your user. Sign out and
+back in afterwards so that Explorer-launched apps inherit them; this is the one
+and only time you need to.
 
-Remove it with `.\install\windows\install-task.ps1 -Uninstall -SetEnvironment`.
+Remove it with `.\install\windows\install-startup.ps1 -Uninstall`.
+
+A Startup shortcut rather than a scheduled task, because the shortcut runs in
+your ordinary interactive logon session and inherits the same environment every
+other app of yours does. A scheduled task runs in a context of the scheduler's
+making, and when it declines to run there is nothing to inspect unless the Task
+Scheduler operational log has been enabled, which takes an administrator.
+`install-task.ps1` is still here if you want the scheduler's automatic restart
+on crash, but start with the shortcut.
 
 ### Linux
 

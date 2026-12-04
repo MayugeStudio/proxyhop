@@ -146,16 +146,22 @@ LANです）。これを避けられるのは NTLM/Kerberos だけで、proxyhop
 ### Windows
 
 ```powershell
-.\install\windows\install-task.ps1 -SetEnvironment
+.\install\windows\install-startup.ps1
 ```
 
-ログオン時に `pythonw.exe` で proxyhop を起動するユーザー単位のタスクを登録します
-（コンソール窓なし、昇格なし）。あわせて `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` を
-ユーザー環境変数に設定します。**その後サインアウトして入り直してください。**
-Explorer経由で起動するアプリに継承させるために必要で、これが必要になるのはこの1回だけ
-です。
+スタートアップフォルダに `pythonw.exe` で proxyhop を起動するショートカットを置き
+（コンソール窓なし、昇格なし）、その場で起動し、`HTTP_PROXY` / `HTTPS_PROXY` /
+`NO_PROXY` をユーザー環境変数に設定します。**その後サインアウトして入り直して
+ください。** Explorer経由で起動するアプリに継承させるために必要で、これが必要になるのは
+この1回だけです。
 
-削除は `.\install\windows\install-task.ps1 -Uninstall -SetEnvironment`。
+削除は `.\install\windows\install-startup.ps1 -Uninstall`。
+
+タスクスケジューラではなくショートカットを既定にしているのは、ショートカットが通常の
+対話ログオンセッションで起動し、他のアプリと同じ環境を継承するからです。タスク
+スケジューラはスケジューラが作る文脈で動くので、実行を拒否されたときに見るものが
+ありません（タスクスケジューラの運用ログを有効化すれば別ですが、管理者権限が必要
+です）。クラッシュ時の自動再起動が欲しい場合向けに `install-task.ps1` も残しています。
 
 ### Linux / macOS
 
