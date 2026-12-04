@@ -351,7 +351,9 @@ def load_config(path: Path) -> Config:
     except OSError as exc:
         raise ConfigError(f"cannot read {path}: {exc}") from exc
     try:
-        data = tomllib.loads(raw.decode("utf-8"))
+        # utf-8-sig, not utf-8: Windows PowerShell's Set-Content writes UTF-8
+        # with a BOM, and tomllib rejects the BOM as a syntax error.
+        data = tomllib.loads(raw.decode("utf-8-sig"))
     except UnicodeDecodeError as exc:
         raise ConfigError(f"{path} is not valid UTF-8: {exc}") from exc
     except tomllib.TOMLDecodeError as exc:

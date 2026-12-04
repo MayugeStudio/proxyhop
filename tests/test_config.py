@@ -1,5 +1,7 @@
 import os
+import shutil
 import sys
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -10,6 +12,7 @@ from proxyhop.config import (  # noqa: E402
     DEFAULT_DIRECT_HOSTS,
     ConfigError,
     config_from_dict,
+    load_config,
     parse_listen,
     parse_upstream,
 )
@@ -219,6 +222,43 @@ class ConfigTests(unittest.TestCase):
         config = load("probe_timeout = 1.5\ndecision_ttl = 10\n")
         self.assertEqual(config.probe_timeout, 1.5)
         self.assertEqual(config.decision_ttl, 10.0)
+
+
+class LoadFromDiskTests(unittest.TestCase):
+    def write(self, data: bytes) -> Path:
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        path = directory / "proxyhop.toml"
+        path.write_bytes(data)
+        return path
+
+    def test_plain_utf8(self):
+        path = self.write(b'listen = "127.0.0.1:9000"\n')
+        self.assertEqual(load_config(path).listen_port, 9000)
+
+    def test_utf8_with_a_bom_is_accepted(self):
+        # Windows PowerShell's Set-Content -Encoding utf8 writes a BOM, and
+        # tomllib treats a BOM as a syntax error, so proxyhop strips it.
+        path = self.write(b'\xef\xbb\xbflisten = "127.0.0.1:9000"\n')
+        self.assertEqual(load_config(path).listen_port, 9000)
+
+    def test_invalid_utf8_is_reported_clearly(self):
+        path = self.write(b'listen = "\xff\xfe"\n')
+        with self.assertRaisesRegex(ConfigError, "not valid UTF-8"):
+            load_config(path)
+
+    def test_invalid_toml_is_reported_clearly(self):
+        path = self.write(b"this is not toml\n")
+        with self.assertRaisesRegex(ConfigError, "not valid TOML"):
+            load_config(path)
+
+    def test_a_missing_file_is_reported_clearly(self):
+        with self.assertRaisesRegex(ConfigError, "cannot read"):
+            load_config(Path("no-such-directory") / "proxyhop.toml")
+
+    def test_the_source_path_is_recorded(self):
+        path = self.write(b"")
+        self.assertEqual(load_config(path).source, path)
 
 
 if __name__ == "__main__":
