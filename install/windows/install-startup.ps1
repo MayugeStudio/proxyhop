@@ -13,6 +13,9 @@
     Replaces the Python version's shortcut (same name) and stops a running
     Python proxyhop, so the two never fight over the port.
 
+    Adds -BinDir to your user PATH, so `proxyhop init`, `proxyhop probe` and
+    `proxyhop status` work from any new terminal.
+
     Also sets HTTP_PROXY, HTTPS_PROXY and NO_PROXY for your user unless
     -NoEnvironment is given. Sign out and back in afterwards once.
 
@@ -54,10 +57,58 @@ function Stop-Proxyhop {
     if ($running) { Start-Sleep -Milliseconds 500 }
 }
 
+# The user PATH is edited through the registry rather than
+# [Environment]::SetEnvironmentVariable, which would expand entries such as
+# %USERPROFILE%\bin and store them as plain strings.
+function Get-UserPathEntries {
+    $key = Get-Item "HKCU:\Environment"
+    $raw = $key.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    return @($raw -split ";" | Where-Object { $_ -ne "" })
+}
+
+function Set-UserPathEntries([string[]]$Entries) {
+    $key = Get-Item "HKCU:\Environment"
+    $kind = if ($key.GetValueNames() -contains "Path") { $key.GetValueKind("Path") } else { "ExpandString" }
+    Set-ItemProperty "HKCU:\Environment" -Name Path -Value ($Entries -join ";") -Type $kind
+    # Tell Explorer the environment changed, so new terminals see it.
+    if (-not ("ProxyhopNative" -as [type])) {
+        Add-Type -Name ProxyhopNative -Namespace "" -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam,
+    string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+'@
+    }
+    $result = [UIntPtr]::Zero
+    [void][ProxyhopNative]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero,
+        "Environment", 2, 5000, [ref]$result)
+}
+
+function Test-SameDir([string]$A, [string]$B) {
+    $a = [Environment]::ExpandEnvironmentVariables($A).TrimEnd("\")
+    $b = [Environment]::ExpandEnvironmentVariables($B).TrimEnd("\")
+    return $a -ieq $b
+}
+
+function Add-ToUserPath([string]$Dir) {
+    $entries = Get-UserPathEntries
+    if ($entries | Where-Object { Test-SameDir $_ $Dir }) { return }
+    Set-UserPathEntries ($entries + $Dir)
+    Write-Output "Added $Dir to your user PATH (new terminals will see it)."
+}
+
+function Remove-FromUserPath([string]$Dir) {
+    $entries = Get-UserPathEntries
+    $kept = @($entries | Where-Object { -not (Test-SameDir $_ $Dir) })
+    if ($kept.Count -eq $entries.Count) { return }
+    Set-UserPathEntries $kept
+    Write-Output "Removed $Dir from your user PATH."
+}
+
 if ($Uninstall) {
     Stop-Proxyhop
     if (Test-Path $ShortcutPath) { Remove-Item $ShortcutPath; Write-Output "Removed $ShortcutPath." }
     if (Test-Path $BinDir) { Remove-Item -Recurse $BinDir; Write-Output "Removed $BinDir." }
+    Remove-FromUserPath $BinDir
     if (-not $NoEnvironment) {
         foreach ($name in $EnvVars) {
             if ($null -ne [Environment]::GetEnvironmentVariable($name, "User")) {
@@ -101,10 +152,12 @@ try {
 }
 finally { Pop-Location }
 Write-Output "Built $Console and $Windowless."
+Add-ToUserPath $BinDir
+$env:Path = "$env:Path;$BinDir"
 
 if (-not (Test-Path $Config)) {
     Write-Warning "No config file at $Config; proxyhop will run with everything direct."
-    Write-Warning "Run '$Console init', edit it, then '$Console probe'."
+    Write-Warning "In a new terminal: proxyhop init, edit it, proxyhop probe, then restart proxyhop."
 }
 
 $arguments = "run --quiet --config `"$Config`" --listen $Listen --log-file `"$LogFile`""

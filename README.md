@@ -226,6 +226,43 @@ A windowless process has nowhere to print, so the shortcut passes
 look there first. A missing config file is not fatal: proxyhop logs a warning
 and sends everything direct.
 
+The installer also adds `%LOCALAPPDATA%\Programs\proxyhop` to your user PATH,
+so `proxyhop init`, `proxyhop probe` and `proxyhop status` work in any terminal
+opened afterwards.
+
+### After changing the config
+
+proxyhop reads its config once, at startup. After `proxyhop init` or any edit,
+check the result and then restart the running instance:
+
+```powershell
+proxyhop probe                       # does the new config choose what you expect?
+Stop-Process -Name proxyhopw
+Start-Process "$([Environment]::GetFolderPath('Startup'))\proxyhop.lnk"
+proxyhop status                      # "config" should now name your file
+```
+
+On Linux, `systemctl --user restart proxyhop`; on macOS,
+`launchctl kickstart -k gui/$(id -u)/io.github.proxyhop`.
+
+### If proxyhop stops, every proxied app stops
+
+`HTTP_PROXY` and `HTTPS_PROXY` point every tool at `127.0.0.1:3128`. While
+nothing listens there, those tools do not fall back to a direct connection;
+they fail. Claude Code, Codex, git, npm, pip and the like all go offline
+together, which is the telltale sign.
+
+1. `proxyhop status`. If it answers, proxyhop is fine and the problem is
+   upstream; run `proxyhop probe`.
+2. If nothing answers, read `%LOCALAPPDATA%\proxyhop\proxyhop.log` for the reason,
+   then start it again with the `Start-Process` line above.
+3. To get back online while you investigate, bypass proxyhop in one shell:
+   `Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY` (PowerShell) or
+   `unset HTTP_PROXY HTTPS_PROXY` (bash).
+4. To take proxyhop out of the picture entirely, run
+   `.\install\windows\install-startup.ps1 -Uninstall`, which also clears the
+   variables, and sign out and back in.
+
 Remove it with `.\install\windows\install-startup.ps1 -Uninstall`.
 
 A Startup shortcut rather than a scheduled task, because the shortcut runs in
@@ -286,7 +323,10 @@ the inspecting middlebox can read that traffic.
 | Symptom | Try |
 | --- | --- |
 | Works in the terminal, not in a GUI app | The app was launched before the variables were set. Set them for the user and sign out and back in. |
+| Every app that uses the proxy is offline at once | proxyhop is not running. See [If proxyhop stops](#if-proxyhop-stops-every-proxied-app-stops). |
 | `proxyhop status` says nothing answers | `proxyhop run` is not going, or something else holds the port. On Windows, read `%LOCALAPPDATA%\proxyhop\proxyhop.log`. |
+| A config change has no effect | The running instance read the old file. Restart it; see [After changing the config](#after-changing-the-config). |
+| `proxyhop` is not recognized (Windows) | Open a new terminal after installing; the installer adds it to the user PATH. |
 | The wrong profile is chosen | `proxyhop probe` — it prints every condition and its result. |
 | Everything is direct when it should not be | Raise `probe_timeout`; a slow DNS lookup for the proxy's own name can exceed it. |
 | A host should bypass the proxy | Add it to `routing.direct_hosts`. |

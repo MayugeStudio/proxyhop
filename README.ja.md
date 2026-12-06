@@ -163,6 +163,41 @@ LANです）。これを避けられるのは NTLM/Kerberos だけで、proxyhop
 ときはまずここを見てください。設定ファイルが無くても落ちません。警告をログに出して
 全部直結で動きます。
 
+インストーラは `%LOCALAPPDATA%\Programs\proxyhop` をユーザーのPATHにも追加します。
+以後に開いたターミナルなら `proxyhop init` / `proxyhop probe` / `proxyhop status`
+がそのまま使えます。
+
+### 設定を変えたら
+
+proxyhop は設定ファイルを起動時に1回だけ読みます。`proxyhop init` や編集のあとは、
+結果を確かめてから動いているインスタンスを再起動してください。
+
+```powershell
+proxyhop probe                       # 新しい設定で期待どおりのプロファイルが選ばれるか
+Stop-Process -Name proxyhopw
+Start-Process "$([Environment]::GetFolderPath('Startup'))\proxyhop.lnk"
+proxyhop status                      # "config" に設定ファイルのパスが出ていればOK
+```
+
+Linuxでは `systemctl --user restart proxyhop`、macOSでは
+`launchctl kickstart -k gui/$(id -u)/io.github.proxyhop`。
+
+### proxyhop が止まると、プロキシを使うアプリが全部止まる
+
+`HTTP_PROXY` / `HTTPS_PROXY` はすべてのツールを `127.0.0.1:3128` に向けています。
+そこで誰も待ち受けていないとき、ツールは直結に切り替えたりせず、単に失敗します。
+Claude Code、Codex、git、npm、pip などが一斉にオフラインになったら、これが原因です。
+
+1. `proxyhop status`。応答があれば proxyhop は正常で、問題は上流側です。
+   `proxyhop probe` を見てください。
+2. 応答がなければ `%LOCALAPPDATA%\proxyhop\proxyhop.log` で理由を確認し、上の
+   `Start-Process` の行で起動し直します。
+3. 調べている間だけ繋ぎたいなら、そのシェルだけ proxyhop を迂回します。
+   PowerShellなら `Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY`、bashなら
+   `unset HTTP_PROXY HTTPS_PROXY`。
+4. proxyhop を完全に外すなら `.\install\windows\install-startup.ps1 -Uninstall`。
+   環境変数も消えるので、そのあとサインアウトして入り直してください。
+
 削除は `.\install\windows\install-startup.ps1 -Uninstall`。
 
 タスクスケジューラではなくショートカットを既定にしているのは、ショートカットが通常の
