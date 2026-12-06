@@ -71,19 +71,21 @@ resolves = ["intranet.campus.example"]  # split-horizon DNS / VPN is up
 
 ## Install
 
-Python 3.11 or newer. No dependencies.
+Go 1.26 or newer. A single static binary.
 
 ```bash
-pip install git+https://github.com/MayugeStudio/proxyhop
+go install github.com/MayugeStudio/proxyhop/cmd/proxyhop@latest
 ```
 
-Or run it straight from a clone:
+Or build from a clone:
 
 ```bash
 git clone https://github.com/MayugeStudio/proxyhop
 cd proxyhop
-python -m proxyhop run    # with src/ on PYTHONPATH, or after `pip install -e .`
+go build -o bin/proxyhop ./cmd/proxyhop
 ```
+
+On Windows the installer below builds both binaries for you.
 
 ## Quick start
 
@@ -212,11 +214,17 @@ under it.
 .\install\windows\install-startup.ps1
 ```
 
-Puts a shortcut in your Startup folder that launches proxyhop with
-`pythonw.exe` — no console window, no elevation — starts it straight away, and
-sets `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` for your user. Sign out and
+Builds `proxyhop.exe` (for the terminal) and `proxyhopw.exe` (built with
+`-H=windowsgui`, so no console window) into `%LOCALAPPDATA%\Programs\proxyhop`,
+puts a shortcut to `proxyhopw.exe` in your Startup folder — no elevation —
+starts it straight away, and sets `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` for your user. Sign out and
 back in afterwards so that Explorer-launched apps inherit them; this is the one
 and only time you need to.
+
+A windowless process has nowhere to print, so the shortcut passes
+`--log-file %LOCALAPPDATA%\proxyhop\proxyhop.log`. If proxyhop is not answering,
+look there first. A missing config file is not fatal: proxyhop logs a warning
+and sends everything direct.
 
 Remove it with `.\install\windows\install-startup.ps1 -Uninstall`.
 
@@ -225,8 +233,8 @@ your ordinary interactive logon session and inherits the same environment every
 other app of yours does. A scheduled task runs in a context of the scheduler's
 making, and when it declines to run there is nothing to inspect unless the Task
 Scheduler operational log has been enabled, which takes an administrator.
-`install-task.ps1` is still here if you want the scheduler's automatic restart
-on crash, but start with the shortcut.
+If you want automatic restart on crash, point a scheduled task at
+`proxyhopw.exe` with the same arguments.
 
 ### Linux
 
@@ -278,7 +286,7 @@ the inspecting middlebox can read that traffic.
 | Symptom | Try |
 | --- | --- |
 | Works in the terminal, not in a GUI app | The app was launched before the variables were set. Set them for the user and sign out and back in. |
-| `proxyhop status` says nothing answers | `proxyhop run` is not going, or something else holds the port. |
+| `proxyhop status` says nothing answers | `proxyhop run` is not going, or something else holds the port. On Windows, read `%LOCALAPPDATA%\proxyhop\proxyhop.log`. |
 | The wrong profile is chosen | `proxyhop probe` — it prints every condition and its result. |
 | Everything is direct when it should not be | Raise `probe_timeout`; a slow DNS lookup for the proxy's own name can exceed it. |
 | A host should bypass the proxy | Add it to `routing.direct_hosts`. |
@@ -287,8 +295,8 @@ the inspecting middlebox can read that traffic.
 ## Development
 
 ```bash
-python -m unittest discover -s tests -v
-ruff check .
+go vet ./...
+go test ./...
 ```
 
 The tests stand up a fake upstream proxy, a fake origin server and a real

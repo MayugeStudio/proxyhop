@@ -68,11 +68,13 @@ resolves = ["intranet.campus.example"]  # 内部DNS / VPNが上がっている
 
 ## インストール
 
-Python 3.11以降。依存パッケージなし。
+Go 1.26以降。単一のバイナリです。
 
 ```bash
-pip install git+https://github.com/MayugeStudio/proxyhop
+go install github.com/MayugeStudio/proxyhop/cmd/proxyhop@latest
 ```
+
+Windowsでは下のインストーラが両方のバイナリをビルドします。
 
 ## 使い方
 
@@ -149,19 +151,23 @@ LANです）。これを避けられるのは NTLM/Kerberos だけで、proxyhop
 .\install\windows\install-startup.ps1
 ```
 
-スタートアップフォルダに `pythonw.exe` で proxyhop を起動するショートカットを置き
-（コンソール窓なし、昇格なし）、その場で起動し、`HTTP_PROXY` / `HTTPS_PROXY` /
-`NO_PROXY` をユーザー環境変数に設定します。**その後サインアウトして入り直して
-ください。** Explorer経由で起動するアプリに継承させるために必要で、これが必要になるのは
-この1回だけです。
+`proxyhop.exe`（ターミナル用）と `proxyhopw.exe`（`-H=windowsgui` でビルドした
+コンソール窓なし版）を `%LOCALAPPDATA%\Programs\proxyhop` にビルドし、スタートアップ
+フォルダに `proxyhopw.exe` のショートカットを置き（昇格なし）、その場で起動し、
+`HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` をユーザー環境変数に設定します。**その後
+サインアウトして入り直してください。** Explorer経由で起動するアプリに継承させるために
+必要で、これが必要になるのはこの1回だけです。
+
+窓なしのプロセスには出力先がないので、ショートカットは
+`--log-file %LOCALAPPDATA%\proxyhop\proxyhop.log` を渡します。proxyhop が応答しない
+ときはまずここを見てください。設定ファイルが無くても落ちません。警告をログに出して
+全部直結で動きます。
 
 削除は `.\install\windows\install-startup.ps1 -Uninstall`。
 
 タスクスケジューラではなくショートカットを既定にしているのは、ショートカットが通常の
-対話ログオンセッションで起動し、他のアプリと同じ環境を継承するからです。タスク
-スケジューラはスケジューラが作る文脈で動くので、実行を拒否されたときに見るものが
-ありません（タスクスケジューラの運用ログを有効化すれば別ですが、管理者権限が必要
-です）。クラッシュ時の自動再起動が欲しい場合向けに `install-task.ps1` も残しています。
+対話ログオンセッションで起動し、他のアプリと同じ環境を継承するからです。クラッシュ時の
+自動再起動が欲しい場合は、同じ引数で `proxyhopw.exe` を起動するタスクを作ってください。
 
 ### Linux / macOS
 
@@ -194,8 +200,8 @@ LANです）。これを避けられるのは NTLM/Kerberos だけで、proxyhop
 ## 開発
 
 ```bash
-python -m unittest discover -s tests -v
-ruff check .
+go vet ./...
+go test ./...
 ```
 
 テストはループバック上に偽の上流プロキシ、偽のオリジンサーバ、本物の proxyhop を立てて
