@@ -139,9 +139,47 @@ proxy:
 | --- | --- |
 | `proxyhop init` | Write a starter config file. |
 | `proxyhop probe` | Show which profile would be chosen here, and why. |
-| `proxyhop status` | Show what the running proxyhop is doing. |
+| `proxyhop status` | Show the current route and traffic counters of the running proxyhop. |
 | `proxyhop run` | Run in the foreground. `-v` logs every connection; `--log-file` writes logs to a file. |
 | `proxyhop env` | Print the lines that set `HTTP_PROXY` etc. `--shell posix\|powershell\|cmd`. |
+
+## Check that it's working
+
+```bash
+proxyhop status
+```
+
+```json
+{
+  "upstream": "direct",
+  "reason": "no profile matched",
+  "config": "C:\Users\you\AppData\Roaming\proxyhop\proxyhop.toml",
+  "uptime_seconds": 5400,
+  "connections": {
+    "active": 3,
+    "total": 812,
+    "direct": 805,
+    "via_upstream": 0,
+    "failed": 7,
+    "failovers": 0
+  },
+  "last_failure": { "at": "2026-12-06T11:42:10+09:00", "error": "direct connection to example.invalid:443 failed: ..." }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `upstream`, `reason` | Where traffic goes right now, and why. |
+| `config` | The config file in use. `null` means none, so everything goes direct. |
+| `uptime_seconds` | Time since proxyhop started. A small number you didn't expect means it restarted. |
+| `connections.active` | Requests being relayed right now. |
+| `connections.total` | Requests handled since start. If this grows as you use apps, traffic is going through proxyhop. |
+| `connections.direct` / `via_upstream` | Successful requests, by route. |
+| `connections.failed` | Requests proxyhop could not connect. |
+| `connections.failovers` | Times an upstream failed and proxyhop retried on the next option. |
+| `last_failure` | The most recent failed request. |
+
+No answer at all means proxyhop is not running. See the next section.
 
 ## When every app goes offline at once
 

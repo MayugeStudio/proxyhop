@@ -136,9 +136,47 @@ eval "$(proxyhop env)"
 | --- | --- |
 | `proxyhop init` | 設定ファイルの雛形を作る。 |
 | `proxyhop probe` | ここでどのプロファイルが選ばれるか、理由つきで表示する。 |
-| `proxyhop status` | 動いている proxyhop の状態を表示する。 |
+| `proxyhop status` | 動いている proxyhop の経路と通信カウンタを表示する。 |
 | `proxyhop run` | フォアグラウンドで起動する。`-v` で全接続をログ、`--log-file` でファイルに出力。 |
 | `proxyhop env` | `HTTP_PROXY` などを設定する行を出力する。`--shell posix\|powershell\|cmd`。 |
+
+## 動いているか確認する
+
+```bash
+proxyhop status
+```
+
+```json
+{
+  "upstream": "direct",
+  "reason": "no profile matched",
+  "config": "C:\Users\you\AppData\Roaming\proxyhop\proxyhop.toml",
+  "uptime_seconds": 5400,
+  "connections": {
+    "active": 3,
+    "total": 812,
+    "direct": 805,
+    "via_upstream": 0,
+    "failed": 7,
+    "failovers": 0
+  },
+  "last_failure": { "at": "2026-12-06T11:42:10+09:00", "error": "direct connection to example.invalid:443 failed: ..." }
+}
+```
+
+| 項目 | 意味 |
+| --- | --- |
+| `upstream`, `reason` | 今どこに送っているか、その理由。 |
+| `config` | 使っている設定ファイル。`null` なら設定なしで、すべて直結。 |
+| `uptime_seconds` | 起動してからの秒数。思ったより小さければ再起動しています。 |
+| `connections.active` | 今中継しているリクエスト数。 |
+| `connections.total` | 起動してから扱ったリクエスト数。アプリを使うと増えるなら、通信は proxyhop を通っています。 |
+| `connections.direct` / `via_upstream` | 成功したリクエスト数（経路別）。 |
+| `connections.failed` | 接続できなかったリクエスト数。 |
+| `connections.failovers` | 上流が失敗して次の候補で再試行した回数。 |
+| `last_failure` | 直近の失敗。 |
+
+まったく応答がなければ、proxyhop は動いていません。次の節を見てください。
 
 ## 全アプリが一斉につながらなくなったら
 

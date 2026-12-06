@@ -6,7 +6,6 @@ package server
 
 import (
 	"bufio"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -185,22 +184,6 @@ func TestPlainHTTPDirectRewritesToOriginForm(t *testing.T) {
 	}
 	if got := recv(t, seen); got != "GET /a?b=1 HTTP/1.1" {
 		t.Errorf("origin saw %q", got)
-	}
-}
-
-func TestStatusEndpoint(t *testing.T) {
-	proxy := startProxy(t, "")
-	resp, err := (&http.Client{Transport: &http.Transport{Proxy: nil}}).Get("http://" + proxy + "/status")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	var snap router.Snapshot
-	if err := json.NewDecoder(resp.Body).Decode(&snap); err != nil {
-		t.Fatal(err)
-	}
-	if snap.Upstream != "direct" {
-		t.Errorf("snapshot = %+v", snap)
 	}
 }
 

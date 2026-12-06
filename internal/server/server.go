@@ -213,6 +213,7 @@ type Server struct {
 	router *router.Router
 	log    *slog.Logger
 	ln     net.Listener
+	stats  *stats
 }
 
 // Listen binds the configured address. Serve starts accepting.
@@ -221,7 +222,7 @@ func Listen(cfg config.Config, r *router.Router, log *slog.Logger) (*Server, err
 	if err != nil {
 		return nil, err
 	}
-	return &Server{cfg: cfg, router: r, log: log, ln: ln}, nil
+	return &Server{cfg: cfg, router: r, log: log, ln: ln, stats: newStats()}, nil
 }
 
 func (s *Server) Addr() net.Addr { return s.ln.Addr() }
@@ -279,12 +280,32 @@ func (s *Server) serve(client *idleConn) error {
 	}
 	switch {
 	case method == "CONNECT":
-		return s.handleConnect(client, target, leftover)
+		return s.proxied(func() error { return s.handleConnect(client, target, leftover) })
 	case strings.Contains(target, "://"):
-		return s.handleAbsolute(client, method, target, version, headers, leftover)
+		return s.proxied(func() error {
+			return s.handleAbsolute(client, method, target, version, headers, leftover)
+		})
 	default:
 		return s.handleLocal(client, method, target)
 	}
+}
+
+// proxied counts one proxied request and records it if it fails.
+func (s *Server) proxied(fn func() error) error {
+	s.stats.total.Add(1)
+	err := fn()
+	var se *statusError
+	if errors.As(err, &se) {
+		s.stats.recordFailure(se.msg)
+	}
+	return err
+}
+
+// relayCounted relays while counting the request as active.
+func (s *Server) relayCounted(client, remote *idleConn) {
+	s.stats.active.Add(1)
+	defer s.stats.active.Add(-1)
+	relay(client, remote)
 }
 
 func (s *Server) handleConnect(client *idleConn, target string, leftover []byte) error {
@@ -306,7 +327,7 @@ func (s *Server) handleConnect(client *idleConn, target string, leftover []byte)
 		}
 	}
 	s.log.Debug("CONNECT", "target", net.JoinHostPort(host, strconv.Itoa(port)), "via", up.Label())
-	relay(client, remote)
+	s.relayCounted(client, remote)
 	return nil
 }
 
@@ -349,7 +370,7 @@ func (s *Server) handleAbsolute(client *idleConn, method, target, version string
 		}
 	}
 	s.log.Debug(method, "target", target, "via", up.Label())
-	relay(client, remote)
+	s.relayCounted(client, remote)
 	return nil
 }
 
@@ -363,7 +384,7 @@ func (s *Server) handleLocal(client *idleConn, method, target string) error {
 	}
 	switch path {
 	case "/status":
-		body, _ := json.MarshalIndent(s.router.Snapshot(), "", "  ")
+		body, _ := json.MarshalIndent(s.stats.status(s.router.Snapshot()), "", "  ")
 		respond(client, 200, string(body)+"\n", "application/json")
 	case "/healthz", "/health":
 		respond(client, 200, "ok\n", "text/plain; charset=utf-8")
@@ -392,6 +413,11 @@ func (s *Server) open(host string, port int, tunnel bool) (*idleConn, config.Ups
 			conn, err = s.connectViaUpstream(up, host, port, tunnel)
 		}
 		if err == nil {
+			if up.IsDirect() {
+				s.stats.direct.Add(1)
+			} else {
+				s.stats.upstream.Add(1)
+			}
 			return conn, up, nil
 		}
 		if up.IsDirect() || attempt == 1 {
@@ -400,6 +426,7 @@ func (s *Server) open(host string, port int, tunnel bool) (*idleConn, config.Ups
 		s.log.Warn("upstream failed; cooling it down and retrying",
 			"upstream", up.Label(), "err", err, "chosen_by", why)
 		s.router.ReportFailure(up)
+		s.stats.failovers.Add(1)
 	}
 	return nil, config.Upstream{}, remoteErr(503, "no usable route to %s", net.JoinHostPort(host, strconv.Itoa(port)))
 }
