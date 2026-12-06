@@ -1,236 +1,272 @@
 # proxyhop
 
-学内・社内プロキシが到達可能かを接続ごとに自分で確かめ、届かない場所では直結する
-ローカルプロキシ。
+ネットワークを移動するノートPC向けのローカルプロキシです。学内・社内プロキシに
+届くときはそれを使い、届かないときは直結します。
 
-`HTTPS_PROXY` を proxyhop に向けるのは一度だけ。あとは二度と触りません。
+`HTTP_PROXY` / `HTTPS_PROXY` を proxyhop に向けるのは一度だけ。あとは変更不要です。
 
 [English README](README.md)
 
-## 何を解決するのか
-
-ノートPCは職場ではプロキシが必須で、自宅では使ってはいけない。結果としてこうなります。
-
-- 移動するたびに環境変数を書き換える
-- シェルのプロファイルを2つ用意して、どっちを読んだか覚えておく
-- 諦めてテザリングする
-
-Windowsではこれがさらに厄介です。環境変数はプロセス起動時に継承されるので、シェルで
-書き換えた値はスタートメニューから起動したアプリには届きません。「ターミナルでは動く
-のにGUIアプリでは動かない」が日常的に起きます。
-
-そもそも環境変数を切り替えるのは解決すべき層が間違っています。proxyhop は切り替えを
-不要にします。
-
-## どう判定するか
-
-proxyhop は `127.0.0.1:3128` で待ち受け、「いま使うべき上流はどれか」という状態を1つ
-だけ持ちます。
+## 仕組み
 
 ```
-                  ┌──────────────┐    上流は生きている?
-app ──HTTPS_PROXY─┤   proxyhop   ├──── yes ──> 社内プロキシ ──> internet
-   (変更しない)   └──────────────┘──── no  ──> 直結 ──────────> internet
+app ──HTTPS_PROXY──> proxyhop (127.0.0.1:3128) ──┬─> 上流プロキシ ──> internet
+                                                 └─> 直結 ──────────> internet
 ```
 
-主たる判定材料は、いちばん直接的な問いです。**上流プロキシはTCP接続を受けるか?**
-社内プロキシはそのネットワークの内側からしか到達できないので、この1回のプローブが
-「自分はいまどこにいるのか」の答えになります。ネットワークの情報を事前に教える必要が
-ありません。
-
-だから上流アドレスだけのプロファイルが、両方の場所で既に正解です。
-
-```toml
-[[profile]]
-name = "work"
-upstream = "http://proxy.example.com:8080"
-```
-
-実用に耐えさせているのは次の2点です。
-
-- **判定結果はキャッシュされる**（`decision_ttl`、既定30秒）。40本の接続を張るページ
-  でもプローブは1回です。
-- **接続が失敗したら再判定する。** 選んだ上流が使えなくなったら（LANを抜いた、プロキシ
-  が落ちた、`CONNECT` を拒否された）、その上流をクールダウンに入れて、**同じリクエスト
-  を次の候補で再試行します**。アプリ側から見えるのは「少し遅い1リクエスト」だけで、
-  エラーにはなりません。
-
-プローブだけでは区別できない場合は条件を足します。条件は全部満たす必要があります。
-
-```toml
-[[profile]]
-name = "campus"
-upstream = "http://proxy01.campus.example.ac.jp:8080"
-dns_suffix = ["campus.example.ac.jp"]   # DHCPが配るDNSサフィックス
-gateway = ["10.0.0.1"]               # デフォルトゲートウェイ
-resolves = ["intranet.campus.example"]  # 内部DNS / VPNが上がっている
-```
+- proxyhop は上流プロキシにTCP接続できるかを確かめます。できればそのネットワークに
+  いるので上流を使い、できなければ直結します。
+- 判定結果は30秒キャッシュされます（`decision_ttl`）。
+- 上流経由の接続が失敗したら、その上流を60秒間スキップし（`failure_cooldown`）、
+  同じリクエストを次の候補で再試行します。アプリからは「少し遅いリクエスト」に
+  見えるだけで、エラーにはなりません。
+- TCPの確認だけで足りないときは、条件（DNSサフィックス、ゲートウェイ、名前解決
+  できるホスト）を追加できます。
 
 ## インストール
 
-Go 1.26以降。単一のバイナリです。
+### Windows
+
+Go 1.26以降が必要です。
+
+```powershell
+git clone https://github.com/MayugeStudio/proxyhop
+cd proxyhop
+.\install\windows\install-startup.ps1
+```
+
+インストーラがやること:
+
+1. `proxyhop.exe`（ターミナル用）と `proxyhopw.exe`（コンソール窓なし、常駐用）を
+   `%LOCALAPPDATA%\Programs\proxyhop` にビルド
+2. そのフォルダをユーザーのPATHに追加
+3. スタートアップにショートカットを追加（サインイン時に自動起動）
+4. proxyhop をすぐに起動
+5. `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` をユーザー環境変数に設定
+
+最後に **一度だけサインアウトして入り直してください。** これで全アプリが環境変数を
+読み込みます。
+
+ログは `%LOCALAPPDATA%\proxyhop\proxyhop.log` に出ます。
+
+アンインストール（環境変数も消えます）:
+
+```powershell
+.\install\windows\install-startup.ps1 -Uninstall
+```
+
+### Linux / macOS
 
 ```bash
 go install github.com/MayugeStudio/proxyhop/cmd/proxyhop@latest
 ```
 
-Windowsでは下のインストーラが両方のバイナリをビルドします。
-
-## 使い方
+ログイン時に起動する設定:
 
 ```bash
-proxyhop init                 # 設定ファイルの雛形を書く
-proxyhop probe                # ここではどのプロファイルが選ばれるか、理由つきで表示
-proxyhop run -v               # フォアグラウンドで起動
+# Linux (systemd)
+mkdir -p ~/.config/systemd/user
+cp install/systemd/proxyhop.service ~/.config/systemd/user/
+systemctl --user enable --now proxyhop
+
+# macOS (launchd) — 先に plist 内のバイナリのパスを `which proxyhop` に合わせる
+cp install/launchd/io.github.proxyhop.plist ~/Library/LaunchAgents/
+launchctl load -w ~/Library/LaunchAgents/io.github.proxyhop.plist
 ```
 
-おかしいと思ったら `probe` です。全条件を評価して1つずつ表示します。
-
-```
-   hq  (proxy.hq.example.com:3128)
-     FAIL  proxy.hq.example.com:3128 did not answer
--> campus  (proxy01.campus.example.ac.jp:8080)
-     pass  eng.campus.example.ac.jp under campus.example.ac.jp
-     pass  proxy01.campus.example.ac.jp:8080 answered
-```
-
-ツール側を向けるのは一度だけ。
-
-```powershell
-proxyhop env                  # PowerShell用の行を出力（--shell posix|cmd も可）
-```
-
-動いているインスタンスの状態を聞く:
+シェルを proxyhop に向ける:
 
 ```bash
-proxyhop status
+eval "$(proxyhop env)"
 ```
 
-## 設定ファイル
+## プロキシを設定する
 
-既定の場所:
+設定ファイルが無いと、proxyhop はすべて直結します。上流プロキシを使うには:
+
+1. 設定ファイルを作る:
+
+   ```bash
+   proxyhop init
+   ```
+
+2. 開いてプロキシのアドレスを書く:
+
+   ```toml
+   [[profile]]
+   name = "work"
+   upstream = "http://proxy.example.com:8080"
+   ```
+
+3. 今いるネットワークで何が選ばれるか確認する:
+
+   ```bash
+   proxyhop probe
+   ```
+
+   ```
+   -> work  (proxy.example.com:8080)
+        pass  proxy.example.com:8080 answered
+
+   chosen   work -> proxy.example.com:8080 (...)
+   ```
+
+4. proxyhop を再起動する。設定は起動時にしか読みません。
+
+   ```powershell
+   # Windows
+   Stop-Process -Name proxyhopw
+   Start-Process "$([Environment]::GetFolderPath('Startup'))\proxyhop.lnk"
+   ```
+
+   ```bash
+   systemctl --user restart proxyhop                       # Linux
+   launchctl kickstart -k gui/$(id -u)/io.github.proxyhop  # macOS
+   ```
+
+5. 設定ファイルが読み込まれたか確認する:
+
+   ```bash
+   proxyhop status
+   ```
+
+## コマンド
+
+| コマンド | 内容 |
+| --- | --- |
+| `proxyhop init` | 設定ファイルの雛形を作る。 |
+| `proxyhop probe` | ここでどのプロファイルが選ばれるか、理由つきで表示する。 |
+| `proxyhop status` | 動いている proxyhop の状態を表示する。 |
+| `proxyhop run` | フォアグラウンドで起動する。`-v` で全接続をログ、`--log-file` でファイルに出力。 |
+| `proxyhop env` | `HTTP_PROXY` などを設定する行を出力する。`--shell posix\|powershell\|cmd`。 |
+
+## 全アプリが一斉につながらなくなったら
+
+Claude Code、Codex、git、npm などがまとめて切れたら、proxyhop が止まっている
+可能性が高いです。`HTTPS_PROXY` を使うアプリは、直結に切り替えてはくれません。
+
+1. `proxyhop status` を実行する。
+   - 応答あり: proxyhop は正常です。`proxyhop probe` で上流を確認してください。
+   - 応答なし: `%LOCALAPPDATA%\proxyhop\proxyhop.log` を読み、起動し直します
+     （上の手順4）。
+2. 調べている間だけつなぎたいなら、そのシェルだけ proxyhop を迂回する:
+   - PowerShell: `Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY`
+   - bash: `unset HTTP_PROXY HTTPS_PROXY`
+3. proxyhop を完全に外すなら、アンインストールしてサインアウト・サインインする。
+
+## 設定
+
+### 場所
 
 | OS | パス |
 | --- | --- |
 | Windows | `%APPDATA%\proxyhop\proxyhop.toml` |
 | macOS | `~/Library/Application Support/proxyhop/proxyhop.toml` |
-| Linux | `$XDG_CONFIG_HOME/proxyhop/proxyhop.toml`、なければ `~/.config/proxyhop/proxyhop.toml` |
+| Linux | `$XDG_CONFIG_HOME/proxyhop/proxyhop.toml` または `~/.config/proxyhop/proxyhop.toml` |
 
-`--config` か `PROXYHOP_CONFIG` で上書きできます。設定ファイルが無い場合、proxyhop は
-単なる直結プロキシとして動きます。
+`--config <path>` か環境変数 `PROXYHOP_CONFIG` で変更できます。
 
-既定ポートを8080ではなく3128にしているのは意図的です。8080はローカルの開発サーバが
-使いたがるポートで、普段意識しないプロキシがそこを占有すべきではないからです。
+### 例
 
-項目の一覧は[英語版README](README.md#configuration)を参照してください。`[[profile]]`
-で使えるキーは `name` / `upstream` / `upstream_password_env` / `probe` /
-`dns_suffix` / `gateway` / `resolves`、`[routing]` では `direct_hosts` と
-`upstream_hosts` です。
+```toml
+listen = "127.0.0.1:3128"
 
-### 認証が必要なプロキシ
+# プロファイルは上から順に試し、条件をすべて満たした最初のものを使う。
+# どれも満たさなければ直結。
 
-パスワードは設定ファイルに書かず、環境変数名で指定します。
+[[profile]]
+name = "office"
+upstream = "http://proxy.office.example:8080"
+
+[[profile]]
+name = "campus"
+upstream = "http://proxy01.campus.example.ac.jp:8080"
+dns_suffix = ["campus.example.ac.jp"]   # DNSサフィックスも一致したときだけ
+
+[[profile]]
+name = "client"
+upstream = "http://alice@proxy.client.example:3128"
+upstream_password_env = "PROXYHOP_CLIENT_PASSWORD"   # パスワードはこの環境変数から
+
+[routing]
+direct_hosts = ["localhost", "127.0.0.1", "::1", "*.local", ".intranet.example"]
+```
+
+### トップレベルのキー
+
+| キー | 既定値 | 意味 |
+| --- | --- | --- |
+| `listen` | `"127.0.0.1:3128"` | 待ち受けアドレス。 |
+| `probe_timeout` | `0.8` | 上流の確認で待つ秒数。 |
+| `connect_timeout` | `10` | 接続を開くときに待つ秒数。 |
+| `decision_ttl` | `30` | 判定結果を使い回す秒数。 |
+| `failure_cooldown` | `60` | 失敗した上流をスキップする秒数。 |
+| `idle_timeout` | `300` | 無通信の接続を閉じるまでの秒数。 |
+
+### `[[profile]]` のキー
+
+| キー | 意味 |
+| --- | --- |
+| `name` | ログや `probe` に出る名前。 |
+| `upstream` | `"http://host:port"`、`"host:port"`、または `"direct"`。 |
+| `upstream_password_env` | プロキシのパスワードを入れた環境変数の名前。 |
+| `probe` | 上流にTCP接続して確認するか。既定は `true`（`direct` なら `false`）。 |
+| `dns_suffix` | DNS検索ドメインがこのドメインかその配下なら合格。 |
+| `gateway` | IPv4のデフォルトゲートウェイがこのどれかなら合格。 |
+| `resolves` | これらのホスト名がすべて名前解決できれば合格。 |
+
+プロファイル内の条件はすべて満たす必要があります。条件つきの `direct` プロファイルは
+「このネットワークではプロキシを使わない」という意味になります:
 
 ```toml
 [[profile]]
-name = "corp"
-upstream = "http://alice@proxy.corp.example:3128"
-upstream_password_env = "PROXYHOP_CORP_PASSWORD"
+name = "home"
+upstream = "direct"
+gateway = ["192.168.1.1"]
 ```
 
-`Proxy-Authorization: Basic` で送ります。Basic なので、proxyhop と上流の間の経路を
-読める相手には資格情報が復元できる点は理解して使ってください（その経路は通常は自分の
-LANです）。これを避けられるのは NTLM/Kerberos だけで、proxyhop は実装していません。
-必要な場合は [px](https://github.com/genotrance/px) を proxyhop の上流に置いてください。
+### `[routing]` のキー
 
-## ログイン時に自動起動
+| キー | 既定値 | 意味 |
+| --- | --- | --- |
+| `direct_hosts` | `localhost`, `127.0.0.1`, `::1`, `*.local`, `*.localhost` | 常に直結するホスト。 |
+| `upstream_hosts` | なし | 判定が直結でも、常に最初のプロキシプロファイルに送るホスト。 |
 
-### Windows
+`*.example.com` はサブドメインだけに一致します。`.example.com` は `example.com`
+自体とそのサブドメインすべてに一致します。
 
-```powershell
-.\install\windows\install-startup.ps1
-```
+### プロキシのパスワード
 
-`proxyhop.exe`（ターミナル用）と `proxyhopw.exe`（`-H=windowsgui` でビルドした
-コンソール窓なし版）を `%LOCALAPPDATA%\Programs\proxyhop` にビルドし、スタートアップ
-フォルダに `proxyhopw.exe` のショートカットを置き（昇格なし）、その場で起動し、
-`HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` をユーザー環境変数に設定します。**その後
-サインアウトして入り直してください。** Explorer経由で起動するアプリに継承させるために
-必要で、これが必要になるのはこの1回だけです。
+proxyhop はパスワードを `Proxy-Authorization: Basic` で送ります。プロキシとの間の
+通信を読める人には、パスワードも読めます。NTLM と Kerberos には対応していません。
+必要な場合は [px](https://github.com/genotrance/px) を動かし、それを proxyhop の
+上流にしてください。
 
-窓なしのプロセスには出力先がないので、ショートカットは
-`--log-file %LOCALAPPDATA%\proxyhop\proxyhop.log` を渡します。proxyhop が応答しない
-ときはまずここを見てください。設定ファイルが無くても落ちません。警告をログに出して
-全部直結で動きます。
+## 制限事項
 
-インストーラは `%LOCALAPPDATA%\Programs\proxyhop` をユーザーのPATHにも追加します。
-以後に開いたターミナルなら `proxyhop init` / `proxyhop probe` / `proxyhop status`
-がそのまま使えます。
+- **TLSは終端しません。** HTTPSはそのまま中継します。ネットワークがTLSを検査して
+  いる場合は、そのCA証明書を信頼する必要があります（Rustの `reqwest` 製のツールなど、
+  OSの証明書ストアを見ないものもあります）。
+- **PAC / WPAD には対応しません。** 多くのCLIツールはPACを無視するので、環境変数を
+  対象にしています。
+- **SOCKSは扱いません。**
+- **平文HTTPはkeep-aliveしません。** 平文HTTPは1リクエストごとに新しい接続を
+  使います。HTTPSには影響しません。
+- **セキュリティ境界ではありません。** `listen` は `127.0.0.1` のままにしてください。
+  他のアドレスにするとオープンプロキシになります。
 
-### 設定を変えたら
+## トラブルシューティング
 
-proxyhop は設定ファイルを起動時に1回だけ読みます。`proxyhop init` や編集のあとは、
-結果を確かめてから動いているインスタンスを再起動してください。
-
-```powershell
-proxyhop probe                       # 新しい設定で期待どおりのプロファイルが選ばれるか
-Stop-Process -Name proxyhopw
-Start-Process "$([Environment]::GetFolderPath('Startup'))\proxyhop.lnk"
-proxyhop status                      # "config" に設定ファイルのパスが出ていればOK
-```
-
-Linuxでは `systemctl --user restart proxyhop`、macOSでは
-`launchctl kickstart -k gui/$(id -u)/io.github.proxyhop`。
-
-### proxyhop が止まると、プロキシを使うアプリが全部止まる
-
-`HTTP_PROXY` / `HTTPS_PROXY` はすべてのツールを `127.0.0.1:3128` に向けています。
-そこで誰も待ち受けていないとき、ツールは直結に切り替えたりせず、単に失敗します。
-Claude Code、Codex、git、npm、pip などが一斉にオフラインになったら、これが原因です。
-
-1. `proxyhop status`。応答があれば proxyhop は正常で、問題は上流側です。
-   `proxyhop probe` を見てください。
-2. 応答がなければ `%LOCALAPPDATA%\proxyhop\proxyhop.log` で理由を確認し、上の
-   `Start-Process` の行で起動し直します。
-3. 調べている間だけ繋ぎたいなら、そのシェルだけ proxyhop を迂回します。
-   PowerShellなら `Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY`、bashなら
-   `unset HTTP_PROXY HTTPS_PROXY`。
-4. proxyhop を完全に外すなら `.\install\windows\install-startup.ps1 -Uninstall`。
-   環境変数も消えるので、そのあとサインアウトして入り直してください。
-
-削除は `.\install\windows\install-startup.ps1 -Uninstall`。
-
-タスクスケジューラではなくショートカットを既定にしているのは、ショートカットが通常の
-対話ログオンセッションで起動し、他のアプリと同じ環境を継承するからです。クラッシュ時の
-自動再起動が欲しい場合は、同じ引数で `proxyhopw.exe` を起動するタスクを作ってください。
-
-### Linux / macOS
-
-`install/systemd/proxyhop.service`（systemdユーザーユニット）と
-`install/launchd/io.github.proxyhop.plist` を同梱しています。
-
-## やらないこと
-
-プロキシは挙動を推測させてはいけない類のものなので、明示します。
-
-- **TLSを終端しません。** `CONNECT` のトンネルはバイト単位で中継するだけです。proxyhop
-  は証明書を持たず、生成もせず、HTTPSの中身を見られません。
-- **PAC / WPAD には対応しません。** Rustの `reqwest` やGoの `net/http` で作られた
-  ツールの多くはPACを完全に無視します。環境変数が最大公約数である理由がこれです。
-- **SOCKSは扱いません**（上流・下流とも）。
-- **平文HTTPはkeep-aliveしません。** 中継する平文HTTPリクエストには
-  `Connection: close` を付けるので、1リクエストごとに接続が立ちます。`CONNECT`
-  トンネル（つまりHTTPS全部）は影響を受けません。
-- **セキュリティ境界ではありません。** 既定ではループバックにのみ bind します。
-  `listen` を外から届くアドレスに変えると、それはオープンプロキシです。やめましょう。
-
-### ネットワークがTLSを覗いている場合
-
-証明書を差し替えるプロキシは、そのCAを信頼していないクライアントを全部壊します。さらに
-独自のルート証明書束を同梱するツール（これもRustの `reqwest`）はOSの証明書ストアを
-見ないので、CAをシステムに入れるだけでは足りないことがあります。proxyhop はこれを
-解決できませんし、しようともしません。選択肢は「そのホストを検査対象から除外して
-もらう」か「CAを信頼する（＝その通信を検査装置に読まれることを受け入れる）」です。
+| 症状 | 対処 |
+| --- | --- |
+| 全アプリが一斉につながらない | proxyhop が止まっています。[全アプリが一斉につながらなくなったら](#全アプリが一斉につながらなくなったら) を参照。 |
+| ターミナルでは動くのにGUIアプリでは動かない | 環境変数を設定する前に起動したアプリです。サインアウトして入り直してください。 |
+| 設定を変えても反映されない | proxyhop を再起動してください（[プロキシを設定する](#プロキシを設定する) の手順4）。 |
+| `proxyhop` が見つからない（Windows） | 新しいターミナルを開いてください。PATHには追加済みですが、開いていたターミナルには反映されません。 |
+| 違うプロファイルが選ばれる | `proxyhop probe` を実行してください。全条件と結果を表示します。 |
+| プロキシのあるネットワークでも直結になる | `probe_timeout` を増やしてください。 |
+| プロキシを通したくないホストがある | `routing.direct_hosts` に追加してください。 |
+| 証明書エラーが出る | ネットワークがTLSを検査しています。[制限事項](#制限事項) を参照。 |
 
 ## 開発
 
@@ -239,9 +275,8 @@ go vet ./...
 go test ./...
 ```
 
-テストはループバック上に偽の上流プロキシ、偽のオリジンサーバ、本物の proxyhop を立てて
-実際のソケット経路を通します。上流がTCP接続は受けるのにトンネルを拒否したときの
-フェイルオーバーも含めて検証しています。
+テストはループバック上で、本物の proxyhop を偽の上流プロキシやサーバーに
+つないで動かします。
 
 ## ライセンス
 
