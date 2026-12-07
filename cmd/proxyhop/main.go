@@ -3,8 +3,9 @@
 //
 // Build twice on Windows: once normally (proxyhop.exe, for the terminal) and
 // once with -ldflags "-H=windowsgui" (proxyhopw.exe, for the Startup shortcut,
-// so no console window opens). The windowless build has nowhere to print, so
-// give it --log-file.
+// so no console window flashes at logon). The windowless build has nowhere
+// to print, so give it --log-file. From a terminal, 'proxyhop start' runs the
+// console build detached instead, which opens no window either.
 package main
 
 import (
@@ -70,6 +71,9 @@ const usage = `proxyhop: a local proxy that picks the right upstream for where y
 usage: proxyhop <command> [flags]
 
 commands:
+  start    run the proxy in the background
+  stop     stop the background proxy
+  restart  stop, then start (do this after editing the config)
   run      serve the proxy in the foreground
   probe    show which profile would be chosen, and why, without serving
   status   ask a running proxyhop what it is doing
@@ -90,7 +94,7 @@ func run(args []string) int {
 		return 2
 	}
 	cmds := map[string]func([]string) error{
-		"run": cmdRun, "probe": cmdProbe, "status": cmdStatus, "init": cmdInit, "env": cmdEnv,
+		"run": cmdRun, "start": cmdStart, "stop": cmdStop, "restart": cmdRestart, "probe": cmdProbe, "status": cmdStatus, "init": cmdInit, "env": cmdEnv,
 	}
 	switch args[0] {
 	case "-h", "--help", "help":
@@ -322,9 +326,12 @@ func cmdStatus(args []string) error {
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	body, err := getStatus(addr)
 	if err != nil {
-		return exitError{1, fmt.Sprintf("no answer from %s (%v); is 'proxyhop run' going?", addr, err)}
+		return exitError{1, fmt.Sprintf("no answer from %s (%v); start it with 'proxyhop start'", addr, err)}
 	}
 	fmt.Println(strings.TrimRight(body, "\n"))
+	if st, err := parseStatus(body); err == nil {
+		warnIfNoUpstream(st)
+	}
 	return nil
 }
 
@@ -375,7 +382,7 @@ func cmdInit(args []string) error {
 		return err
 	}
 	fmt.Println("wrote", p)
-	fmt.Println("edit the upstream address, then run: proxyhop probe")
+	fmt.Println("edit the upstream address, check it with 'proxyhop probe', then: proxyhop restart")
 	return nil
 }
 

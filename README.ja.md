@@ -113,11 +113,12 @@ eval "$(proxyhop env)"
 
 4. proxyhop を再起動する。設定は起動時にしか読みません。
 
-   ```powershell
-   # Windows
-   Stop-Process -Name proxyhopw
-   Start-Process "$([Environment]::GetFolderPath('Startup'))\proxyhop.lnk"
+   ```bash
+   proxyhop restart
    ```
+
+   Linux / macOS でサービスとして入れた場合は、サービスマネージャ側で再起動して
+   ください。そうしないとサービスマネージャが proxyhop の状態を見失います。
 
    ```bash
    systemctl --user restart proxyhop                       # Linux
@@ -137,6 +138,9 @@ eval "$(proxyhop env)"
 | `proxyhop init` | 設定ファイルの雛形を作る。 |
 | `proxyhop probe` | ここでどのプロファイルが選ばれるか、理由つきで表示する。 |
 | `proxyhop status` | 動いている proxyhop の経路と通信カウンタを表示する。 |
+| `proxyhop start` | ウィンドウなしでバックグラウンド起動する。すでに動いていれば何もしない。ログは `%LOCALAPPDATA%\proxyhop\proxyhop.log`（Windows）、`~/.cache/proxyhop/proxyhop.log`（Linux）、`~/Library/Caches/proxyhop/proxyhop.log`（macOS）。 |
+| `proxyhop stop` | 動いている proxyhop を止める。 |
+| `proxyhop restart` | 止めてから起動し直す。設定を書き換えたらこれ。 |
 | `proxyhop run` | フォアグラウンドで起動する。`-v` で全接続をログ、`--log-file` でファイルに出力。 |
 | `proxyhop env` | `HTTP_PROXY` などを設定する行を出力する。`--shell posix\|powershell\|cmd`。 |
 
@@ -185,8 +189,8 @@ Claude Code、Codex、git、npm などがまとめて切れたら、proxyhop が
 
 1. `proxyhop status` を実行する。
    - 応答あり: proxyhop は正常です。`proxyhop probe` で上流を確認してください。
-   - 応答なし: `%LOCALAPPDATA%\proxyhop\proxyhop.log` を読み、起動し直します
-     （上の手順4）。
+   - 応答なし: `%LOCALAPPDATA%\proxyhop\proxyhop.log` を読み、
+     `proxyhop start` で起動し直します。
 2. 調べている間だけつなぎたいなら、そのシェルだけ proxyhop を迂回する:
    - PowerShell: `Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY`
    - bash: `unset HTTP_PROXY HTTPS_PROXY`
@@ -299,7 +303,8 @@ proxyhop はパスワードを `Proxy-Authorization: Basic` で送ります。�
 | --- | --- |
 | 全アプリが一斉につながらない | proxyhop が止まっています。[全アプリが一斉につながらなくなったら](#全アプリが一斉につながらなくなったら) を参照。 |
 | ターミナルでは動くのにGUIアプリでは動かない | 環境変数を設定する前に起動したアプリです。サインアウトして入り直してください。 |
-| 設定を変えても反映されない | proxyhop を再起動してください（[プロキシを設定する](#プロキシを設定する) の手順4）。 |
+| 設定を変えても反映されない | `proxyhop restart` を実行してください。 |
+| アプリが「プロキシがトンネルを拒否した」と言い、認証情報の確認を勧めてくる（Claude Code なら `ERR_PROXY_TUNNEL`） | `proxyhop status` を実行してください。設定ファイルやプロファイルがないと警告が出たら、proxyhop は直結しようとしていて、このネットワークがそれを止めています。[プロキシを設定する](#プロキシを設定する) へ。 |
 | `proxyhop` が見つからない（Windows） | 新しいターミナルを開いてください。PATHには追加済みですが、開いていたターミナルには反映されません。 |
 | 違うプロファイルが選ばれる | `proxyhop probe` を実行してください。全条件と結果を表示します。 |
 | プロキシのあるネットワークでも直結になる | `probe_timeout` を増やしてください。 |

@@ -199,3 +199,46 @@ func TestBadRequest(t *testing.T) {
 		t.Errorf("got %q", line)
 	}
 }
+
+// closedAddr is a loopback address nothing listens on.
+func closedAddr(t *testing.T) string {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	return addr
+}
+
+func connectBody(t *testing.T, proxy, target string) (int, string) {
+	t.Helper()
+	c, err := net.DialTimeout("tcp", proxy, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
+	resp, err := http.ReadResponse(bufio.NewReader(c), &http.Request{Method: "CONNECT"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func TestFailedDirectWithoutConfigSaysSo(t *testing.T) {
+	status, body := connectBody(t, startProxy(t, ""), closedAddr(t))
+	if status != 502 || !strings.Contains(body, "proxyhop init") {
+		t.Errorf("got %d %q, want a 502 that points at 'proxyhop init'", status, body)
+	}
+}
+
+func TestFailedDirectWithUpstreamHasNoHint(t *testing.T) {
+	proxy := startProxy(t, fmt.Sprintf("[[profile]]\nname = \"down\"\nupstream = \"http://%s\"\n", closedAddr(t)))
+	status, body := connectBody(t, proxy, closedAddr(t))
+	if status != 502 || strings.Contains(body, "proxyhop init") || strings.Contains(body, "no upstream") {
+		t.Errorf("got %d %q, want a plain 502", status, body)
+	}
+}

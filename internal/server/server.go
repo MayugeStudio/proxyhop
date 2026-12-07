@@ -435,9 +435,27 @@ func (s *Server) connectDirect(host string, port int) (*idleConn, error) {
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	conn, err := net.DialTimeout("tcp", addr, s.cfg.ConnectTimeout)
 	if err != nil {
-		return nil, remoteErr(502, "direct connection to %s failed: %v", addr, err)
+		return nil, remoteErr(502, "direct connection to %s failed: %v%s", addr, err, s.noUpstreamHint())
 	}
 	return s.wrap(conn), nil
+}
+
+// noUpstreamHint explains a failed direct connection when there is no proxy
+// to fall back on. Apps report proxyhop's 502 as "the proxy refused the
+// tunnel", which sends people looking at credentials; on a network that only
+// lets traffic out through its own proxy, the real fix is to configure it.
+func (s *Server) noUpstreamHint() string {
+	for _, p := range s.cfg.Profiles {
+		if !p.IsDirect() {
+			return ""
+		}
+	}
+	if s.cfg.Source == "" {
+		return "; no config file, so proxyhop has no proxy to try" +
+			" (if this network requires one, run 'proxyhop init' and set its address)"
+	}
+	return "; " + s.cfg.Source + " has no upstream proxy, so proxyhop has none to try" +
+		" (if this network requires one, add a [[profile]] with its address)"
 }
 
 func (s *Server) connectViaUpstream(up config.Upstream, host string, port int, tunnel bool) (*idleConn, error) {

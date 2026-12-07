@@ -116,11 +116,12 @@ proxy:
 
 4. Restart proxyhop. It only reads the config at startup.
 
-   ```powershell
-   # Windows
-   Stop-Process -Name proxyhopw
-   Start-Process "$([Environment]::GetFolderPath('Startup'))\proxyhop.lnk"
+   ```bash
+   proxyhop restart
    ```
+
+   If you installed it as a service on Linux or macOS, restart it through the
+   service manager instead, so the service manager keeps track of it:
 
    ```bash
    systemctl --user restart proxyhop                       # Linux
@@ -140,6 +141,9 @@ proxy:
 | `proxyhop init` | Write a starter config file. |
 | `proxyhop probe` | Show which profile would be chosen here, and why. |
 | `proxyhop status` | Show the current route and traffic counters of the running proxyhop. |
+| `proxyhop start` | Run in the background, with no window. Does nothing if it is already running. Logs go to `%LOCALAPPDATA%\proxyhop\proxyhop.log` (Windows), `~/.cache/proxyhop/proxyhop.log` (Linux) or `~/Library/Caches/proxyhop/proxyhop.log` (macOS). |
+| `proxyhop stop` | Stop the running proxyhop. |
+| `proxyhop restart` | Stop, then start. Run this after editing the config. |
 | `proxyhop run` | Run in the foreground. `-v` logs every connection; `--log-file` writes logs to a file. |
 | `proxyhop env` | Print the lines that set `HTTP_PROXY` etc. `--shell posix\|powershell\|cmd`. |
 
@@ -189,8 +193,8 @@ a direct connection.
 
 1. Run `proxyhop status`.
    - It answers: proxyhop is fine. Run `proxyhop probe` to check the upstream.
-   - No answer: read `%LOCALAPPDATA%\proxyhop\proxyhop.log`, then start it again
-     (step 4 above).
+   - No answer: read `%LOCALAPPDATA%\proxyhop\proxyhop.log`, then run
+     `proxyhop start`.
 2. To get online while you investigate, bypass proxyhop in one shell:
    - PowerShell: `Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY`
    - bash: `unset HTTP_PROXY HTTPS_PROXY`
@@ -303,7 +307,8 @@ not supported; if your proxy needs them, run
 | --- | --- |
 | Every app is offline at once | proxyhop has stopped. See [When every app goes offline at once](#when-every-app-goes-offline-at-once). |
 | Works in the terminal, not in a GUI app | The app started before the variables were set. Sign out and back in. |
-| A config change has no effect | Restart proxyhop (step 4 of [Set up your proxy](#set-up-your-proxy)). |
+| A config change has no effect | Run `proxyhop restart`. |
+| Apps say the proxy refused the tunnel (Claude Code: `ERR_PROXY_TUNNEL`) and suggest checking credentials | Run `proxyhop status`. If it warns that there is no config file or no profiles, proxyhop is going direct and this network blocks that. [Set up your proxy](#set-up-your-proxy). |
 | `proxyhop` is not recognized (Windows) | Open a new terminal. The installer added it to PATH, but open terminals don't see it. |
 | The wrong profile is chosen | Run `proxyhop probe`. It shows every check and its result. |
 | Always direct, even on the proxy's network | Increase `probe_timeout`. |

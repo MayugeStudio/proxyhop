@@ -2,6 +2,7 @@ package server
 
 import (
 	"math"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -48,6 +49,8 @@ type Failure struct {
 // Status is the body of GET /status: the router's decision plus activity.
 type Status struct {
 	router.Snapshot
+	// PID lets 'proxyhop stop' find the process that answered.
+	PID           int         `json:"pid"`
 	StartedAt     time.Time   `json:"started_at"`
 	UptimeSeconds float64     `json:"uptime_seconds"`
 	Connections   Connections `json:"connections"`
@@ -69,6 +72,7 @@ func (st *stats) status(snap router.Snapshot) Status {
 	st.mu.Unlock()
 	return Status{
 		Snapshot:      snap,
+		PID:           os.Getpid(),
 		StartedAt:     st.started.Round(time.Second),
 		UptimeSeconds: math.Round(time.Since(st.started).Seconds()),
 		Connections: Connections{
