@@ -18,7 +18,9 @@ app ──HTTPS_PROXY──> proxyhop (127.0.0.1:3128) ──┬─> upstream pr
 
 - proxyhop checks whether your upstream proxy accepts a TCP connection. If it
   does, you are on that network, so proxyhop uses it. If not, it goes direct.
-- The decision is cached for 30 seconds (`decision_ttl`).
+- The decision is cached for 30 seconds (`decision_ttl`). While apps keep
+  connecting, it is re-checked in the background before it runs out, so no
+  request waits for the check.
 - If a connection through the upstream fails, proxyhop skips that upstream for
   60 seconds (`failure_cooldown`) and retries the same request on the next
   option. The app sees a slow request, not an error.

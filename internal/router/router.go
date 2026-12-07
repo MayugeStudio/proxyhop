@@ -67,9 +67,21 @@ type Router struct {
 	signals detect.Signals
 	now     func() time.Time
 
+	// mu guards the fields below and is never held across a probe, so a
+	// slow probe does not stall requests that can use the cached decision.
 	mu        sync.Mutex
 	decision  *Decision
 	cooldowns map[string]time.Time
+	// gen counts ReportFailure calls. An evaluation that started before a
+	// failure was reported may have chosen the failed upstream; it is
+	// discarded rather than stored.
+	gen        uint64
+	refreshing bool
+
+	// evalMu lets one evaluation run at a time, so a burst of requests after
+	// the decision expired probes the network once, not once each.
+	evalMu sync.Mutex
+	bg     sync.WaitGroup // background refreshes, for tests
 }
 
 // New makes a router. A nil signals reads the live machine; a nil clock uses
@@ -86,18 +98,84 @@ func New(cfg config.Config, signals detect.Signals, clock func() time.Time) *Rou
 
 func (r *Router) Config() config.Config { return r.cfg }
 
-// Decide returns the current upstream choice, re-evaluated when the cached one
-// is older than decision_ttl or force is set.
+// Decide returns the current upstream choice.
+//
+// While traffic keeps flowing, the decision never expires in a caller's
+// path: once it is three quarters through decision_ttl, callers keep getting
+// it while it is re-evaluated in the background. Only a decision that has
+// fully expired (nothing asked for decision_ttl, which is also when a laptop
+// has likely moved), a failure report, or force makes the caller wait for the
+// probes. Waiting there is deliberate: going direct on a campus that blocks
+// it costs connect_timeout, far more than a probe.
 func (r *Router) Decide(force bool) Decision {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	now := r.now()
-	if !force && r.decision != nil && now.Sub(r.decision.At) < r.cfg.DecisionTTL {
-		return *r.decision
+	if !force && r.decision != nil {
+		age := r.now().Sub(r.decision.At)
+		if age < r.cfg.DecisionTTL {
+			d := *r.decision
+			if age >= r.cfg.DecisionTTL*3/4 && !r.refreshing {
+				r.refreshing = true
+				r.bg.Add(1)
+				go r.refresh()
+			}
+			r.mu.Unlock()
+			return d
+		}
 	}
-	d := r.evaluate(now)
-	r.decision = &d
-	return d
+	r.mu.Unlock()
+
+	r.evalMu.Lock()
+	defer r.evalMu.Unlock()
+	if !force {
+		// Another caller may have decided while this one waited.
+		r.mu.Lock()
+		if r.decision != nil && r.now().Sub(r.decision.At) < r.cfg.DecisionTTL {
+			d := *r.decision
+			r.mu.Unlock()
+			return d
+		}
+		r.mu.Unlock()
+	}
+	return r.evaluateAndStore()
+}
+
+func (r *Router) refresh() {
+	defer r.bg.Done()
+	r.evalMu.Lock()
+	r.evaluateAndStore()
+	r.evalMu.Unlock()
+	r.mu.Lock()
+	r.refreshing = false
+	r.mu.Unlock()
+}
+
+// evaluateAndStore probes without holding mu and stores the result, unless a
+// failure was reported meanwhile; then it evaluates again, with the cooldown.
+// Must be called with evalMu held.
+func (r *Router) evaluateAndStore() Decision {
+	for {
+		r.mu.Lock()
+		now, gen := r.now(), r.gen
+		cooling := map[string]bool{}
+		for name, until := range r.cooldowns {
+			if until.After(now) {
+				cooling[name] = true
+			} else {
+				delete(r.cooldowns, name)
+			}
+		}
+		r.mu.Unlock()
+
+		d := r.evaluate(now, cooling)
+
+		r.mu.Lock()
+		if r.gen == gen {
+			r.decision = &d
+			r.mu.Unlock()
+			return d
+		}
+		r.mu.Unlock()
+	}
 }
 
 // UpstreamFor is the upstream to use for one hostname, honouring the routing
@@ -131,6 +209,7 @@ func (r *Router) ReportFailure(u config.Upstream) {
 		}
 	}
 	r.decision = nil
+	r.gen++
 }
 
 // Snapshot is the JSON body of GET /status.
@@ -208,14 +287,12 @@ func (r *Router) Probe() []ProbeReport {
 	return reports
 }
 
-// evaluate must be called with r.mu held.
-func (r *Router) evaluate(now time.Time) Decision {
+// evaluate picks the first profile that is not cooling down and whose checks
+// all pass. It probes the network, so it must not be called with r.mu held.
+func (r *Router) evaluate(now time.Time, cooling map[string]bool) Decision {
 	for _, p := range r.cfg.Profiles {
-		if until, ok := r.cooldowns[p.Name]; ok {
-			if until.After(now) {
-				continue
-			}
-			delete(r.cooldowns, p.Name)
+		if cooling[p.Name] {
+			continue
 		}
 		checks := r.checks(p, true)
 		if !allPassed(checks) {
