@@ -56,23 +56,80 @@ cd proxyhop
 .\install\windows\install-startup.ps1 -Uninstall
 ```
 
-### Linux / macOS
+### macOS
+
+Go 1.26以降が必要です。
+
+1. ビルドして入れる:
+
+   ```bash
+   go install github.com/MayugeStudio/proxyhop/cmd/proxyhop@latest
+   ```
+
+   `$(go env GOPATH)/bin`（ふつうは `~/go/bin`）に入ります。そのフォルダが
+   PATH に無ければ足してください。
+
+2. launchd でログイン時に起動するようにする:
+
+   ```bash
+   git clone https://github.com/MayugeStudio/proxyhop
+   cd proxyhop
+   sed "s#/usr/local/bin/proxyhop#$(which proxyhop)#" install/launchd/io.github.proxyhop.plist \
+     > ~/Library/LaunchAgents/io.github.proxyhop.plist
+   launchctl load -w ~/Library/LaunchAgents/io.github.proxyhop.plist
+   proxyhop status
+   ```
+
+   proxyhop が止まっても、launchd が起動し直します。ログは `/tmp/proxyhop.log`
+   に出ます。macOS を再起動すると消えます。
+
+3. ターミナルのアプリを proxyhop に向ける:
+
+   ```bash
+   echo 'eval "$(proxyhop env)"' >> ~/.zshrc
+   ```
+
+   新しいターミナルを開くと反映されます。
+
+4. デスクトップアプリを proxyhop に向ける。macOS では、Dock や Finder から
+   開いたアプリは `~/.zshrc` を読みません。また、ブラウザーや Slack などの
+   Electron アプリの多くは、`HTTP_PROXY` ではなくシステムのプロキシ設定を
+   見ます。そのため、システムのプロキシ設定も proxyhop に向けます:
+
+   ```bash
+   networksetup -setwebproxy Wi-Fi 127.0.0.1 3128
+   networksetup -setsecurewebproxy Wi-Fi 127.0.0.1 3128
+   ```
+
+   この設定はネットワークサービスごとです。有線LANも使うなら、
+   `networksetup -listallnetworkservices` で名前を調べ、同じコマンドを実行して
+   ください。システム設定 → ネットワーク →（サービス）→ 詳細 → プロキシ でも
+   設定できます。システムのプロキシ設定を見ないアプリは、これでも直結のままです。
+
+アンインストール:
+
+```bash
+launchctl unload -w ~/Library/LaunchAgents/io.github.proxyhop.plist
+rm ~/Library/LaunchAgents/io.github.proxyhop.plist
+networksetup -setwebproxystate Wi-Fi off
+networksetup -setsecurewebproxystate Wi-Fi off
+rm "$(which proxyhop)"
+```
+
+最後に、`~/.zshrc` から `eval "$(proxyhop env)"` の行を消してください。
+
+### Linux
 
 ```bash
 go install github.com/MayugeStudio/proxyhop/cmd/proxyhop@latest
 ```
 
-ログイン時に起動する設定:
+systemd でログイン時に起動する設定:
 
 ```bash
-# Linux (systemd)
 mkdir -p ~/.config/systemd/user
 cp install/systemd/proxyhop.service ~/.config/systemd/user/
 systemctl --user enable --now proxyhop
-
-# macOS (launchd) — 先に plist 内のバイナリのパスを `which proxyhop` に合わせる
-cp install/launchd/io.github.proxyhop.plist ~/Library/LaunchAgents/
-launchctl load -w ~/Library/LaunchAgents/io.github.proxyhop.plist
 ```
 
 シェルを proxyhop に向ける:
@@ -190,11 +247,17 @@ Claude Code、Codex、git、npm などがまとめて切れたら、proxyhop が
 
 1. `proxyhop status` を実行する。
    - 応答あり: proxyhop は正常です。`proxyhop probe` で上流を確認してください。
-   - 応答なし: `%LOCALAPPDATA%\proxyhop\proxyhop.log` を読み、
+   - 応答なし（Windows）: `%LOCALAPPDATA%\proxyhop\proxyhop.log` を読み、
      `proxyhop start` で起動し直します。
+   - 応答なし（macOS）: `/tmp/proxyhop.log` を読み、
+     `launchctl kickstart -k gui/$(id -u)/io.github.proxyhop` で起動し直します。
 2. 調べている間だけつなぎたいなら、そのシェルだけ proxyhop を迂回する:
    - PowerShell: `Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY`
    - bash: `unset HTTP_PROXY HTTPS_PROXY`
+
+   macOS のデスクトップアプリは、システムのプロキシ設定も切る必要があります:
+   `networksetup -setwebproxystate Wi-Fi off` と
+   `networksetup -setsecurewebproxystate Wi-Fi off`。
 3. proxyhop を完全に外すなら、アンインストールしてサインアウト・サインインする。
 
 ## 設定
@@ -303,7 +366,7 @@ proxyhop はパスワードを `Proxy-Authorization: Basic` で送ります。�
 | 症状 | 対処 |
 | --- | --- |
 | 全アプリが一斉につながらない | proxyhop が止まっています。[全アプリが一斉につながらなくなったら](#全アプリが一斉につながらなくなったら) を参照。 |
-| ターミナルでは動くのにGUIアプリでは動かない | 環境変数を設定する前に起動したアプリです。サインアウトして入り直してください。 |
+| ターミナルでは動くのにGUIアプリでは動かない | Windows: 環境変数を設定する前に起動したアプリです。サインアウトして入り直してください。macOS: GUIアプリは `~/.zshrc` を読みません。システムのプロキシ設定をしてください（[macOS のインストール](#macos) の手順4）。 |
 | 設定を変えても反映されない | `proxyhop restart` を実行してください。 |
 | アプリが「プロキシがトンネルを拒否した」と言い、認証情報の確認を勧めてくる（Claude Code なら `ERR_PROXY_TUNNEL`） | `proxyhop status` を実行してください。設定ファイルやプロファイルがないと警告が出たら、proxyhop は直結しようとしていて、このネットワークがそれを止めています。[プロキシを設定する](#プロキシを設定する) へ。 |
 | `proxyhop` が見つからない（Windows） | 新しいターミナルを開いてください。PATHには追加済みですが、開いていたターミナルには反映されません。 |

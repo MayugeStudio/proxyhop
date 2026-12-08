@@ -59,23 +59,81 @@ To uninstall (also clears the variables):
 .\install\windows\install-startup.ps1 -Uninstall
 ```
 
-### Linux / macOS
+### macOS
+
+Requires Go 1.26+.
+
+1. Build and install it:
+
+   ```bash
+   go install github.com/MayugeStudio/proxyhop/cmd/proxyhop@latest
+   ```
+
+   It goes into `$(go env GOPATH)/bin` (usually `~/go/bin`). Add that folder
+   to your PATH if it is not there yet.
+
+2. Start it at login with launchd:
+
+   ```bash
+   git clone https://github.com/MayugeStudio/proxyhop
+   cd proxyhop
+   sed "s#/usr/local/bin/proxyhop#$(which proxyhop)#" install/launchd/io.github.proxyhop.plist \
+     > ~/Library/LaunchAgents/io.github.proxyhop.plist
+   launchctl load -w ~/Library/LaunchAgents/io.github.proxyhop.plist
+   proxyhop status
+   ```
+
+   launchd starts proxyhop again if it stops. Logs go to `/tmp/proxyhop.log`,
+   which macOS clears when it restarts.
+
+3. Point terminal apps at it:
+
+   ```bash
+   echo 'eval "$(proxyhop env)"' >> ~/.zshrc
+   ```
+
+   Open a new terminal to pick it up.
+
+4. Point desktop apps at it. On macOS, apps opened from the Dock or Finder do
+   not read `~/.zshrc`, and most of them (browsers, Slack and other Electron
+   apps) use the system proxy settings instead of `HTTP_PROXY`. So set the
+   system proxy too:
+
+   ```bash
+   networksetup -setwebproxy Wi-Fi 127.0.0.1 3128
+   networksetup -setsecurewebproxy Wi-Fi 127.0.0.1 3128
+   ```
+
+   This is set per network service. If you also use wired LAN, find its name
+   with `networksetup -listallnetworkservices` and run the same commands for
+   it. You can also set it in System Settings → Network → (service) →
+   Details → Proxies. Apps that ignore the system proxy settings still go
+   direct.
+
+To uninstall:
+
+```bash
+launchctl unload -w ~/Library/LaunchAgents/io.github.proxyhop.plist
+rm ~/Library/LaunchAgents/io.github.proxyhop.plist
+networksetup -setwebproxystate Wi-Fi off
+networksetup -setsecurewebproxystate Wi-Fi off
+rm "$(which proxyhop)"
+```
+
+Then remove the `eval "$(proxyhop env)"` line from `~/.zshrc`.
+
+### Linux
 
 ```bash
 go install github.com/MayugeStudio/proxyhop/cmd/proxyhop@latest
 ```
 
-Then start it at login:
+Then start it at login with systemd:
 
 ```bash
-# Linux (systemd)
 mkdir -p ~/.config/systemd/user
 cp install/systemd/proxyhop.service ~/.config/systemd/user/
 systemctl --user enable --now proxyhop
-
-# macOS (launchd) — first edit the binary path in the plist to match `which proxyhop`
-cp install/launchd/io.github.proxyhop.plist ~/Library/LaunchAgents/
-launchctl load -w ~/Library/LaunchAgents/io.github.proxyhop.plist
 ```
 
 And point your shell at it:
@@ -195,11 +253,17 @@ a direct connection.
 
 1. Run `proxyhop status`.
    - It answers: proxyhop is fine. Run `proxyhop probe` to check the upstream.
-   - No answer: read `%LOCALAPPDATA%\proxyhop\proxyhop.log`, then run
-     `proxyhop start`.
+   - No answer on Windows: read `%LOCALAPPDATA%\proxyhop\proxyhop.log`, then
+     run `proxyhop start`.
+   - No answer on macOS: read `/tmp/proxyhop.log`, then run
+     `launchctl kickstart -k gui/$(id -u)/io.github.proxyhop`.
 2. To get online while you investigate, bypass proxyhop in one shell:
    - PowerShell: `Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY`
    - bash: `unset HTTP_PROXY HTTPS_PROXY`
+
+   On macOS, desktop apps also need the system proxy turned off:
+   `networksetup -setwebproxystate Wi-Fi off` and
+   `networksetup -setsecurewebproxystate Wi-Fi off`.
 3. To remove proxyhop completely, run the uninstaller and sign out and back in.
 
 ## Configuration
@@ -308,7 +372,7 @@ not supported; if your proxy needs them, run
 | Symptom | Fix |
 | --- | --- |
 | Every app is offline at once | proxyhop has stopped. See [When every app goes offline at once](#when-every-app-goes-offline-at-once). |
-| Works in the terminal, not in a GUI app | The app started before the variables were set. Sign out and back in. |
+| Works in the terminal, not in a GUI app | Windows: the app started before the variables were set. Sign out and back in. macOS: GUI apps do not read `~/.zshrc`. Set the system proxy (step 4 of the [macOS install](#macos)). |
 | A config change has no effect | Run `proxyhop restart`. |
 | Apps say the proxy refused the tunnel (Claude Code: `ERR_PROXY_TUNNEL`) and suggest checking credentials | Run `proxyhop status`. If it warns that there is no config file or no profiles, proxyhop is going direct and this network blocks that. [Set up your proxy](#set-up-your-proxy). |
 | `proxyhop` is not recognized (Windows) | Open a new terminal. The installer added it to PATH, but open terminals don't see it. |
